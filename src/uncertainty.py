@@ -17,23 +17,42 @@ class CBRUncertaintyEngine:
     def __init__(self, ensemble: CBRModelEnsemble):
         self.ensemble = ensemble
         self.calibrated_residual_quantile = 2.5 # default fallback
+        self.domain_quantiles = {}
         self.calibration_errors = []
-        
+        self.primary_model_name = "Artificial Neural Network (ANN)"
+
     def calibrate(self, df_holdout: pd.DataFrame, coverage_level: float = 0.90):
         """
         Calibrates conformal prediction intervals using absolute residual quantiles
-        on held-out data. Ensures 90% empirical coverage.
+        on held-out data. Automatically selects the lowest-RMSE base model as the
+        primary predictor and computes domain-specific conformal quantiles when
+        experimental and synthetic origins are both present.
         """
         preds_dict = self.ensemble.predict_all(df_holdout)
-        # Using Random Forest or Ensemble Mean as reference primary predictor
         y_true = df_holdout["CBR"].values
-        rf_preds = preds_dict["Random Forest (RF)"]
-        
-        abs_residuals = np.abs(y_true - rf_preds)
+
+        best_name = min(
+            preds_dict.keys(),
+            key=lambda k: float(np.sqrt(np.mean((y_true - preds_dict[k]) ** 2)))
+        )
+        self.primary_model_name = best_name
+        primary_preds = preds_dict[self.primary_model_name]
+
+        abs_residuals = np.abs(y_true - primary_preds)
         self.calibration_errors = abs_residuals
         # Conformal quantile: (1 + 1/n) * coverage
         q_level = min(0.99, coverage_level * (1.0 + 1.0 / len(abs_residuals)))
         self.calibrated_residual_quantile = float(np.quantile(abs_residuals, q_level))
+
+        self.domain_quantiles = {}
+        if "is_experimental" in df_holdout.columns:
+            exp_vals = pd.to_numeric(df_holdout["is_experimental"], errors="coerce").fillna(1.0).values
+            for flag in [0.0, 1.0]:
+                mask = exp_vals == flag
+                if np.sum(mask) >= 10:
+                    sub_res = abs_residuals[mask]
+                    sub_q = min(0.99, coverage_level * (1.0 + 1.0 / len(sub_res)))
+                    self.domain_quantiles[flag] = float(np.quantile(sub_res, sub_q))
         return self
 
     def predict_with_uncertainty(self, df_sample: pd.DataFrame) -> Dict[str, Any]:
@@ -51,7 +70,7 @@ class CBRUncertaintyEngine:
         all_preds = np.array([preds_dict[k] for k in preds_dict]) # shape (5, n_samples)
         
         mean_pred = np.mean(all_preds, axis=0)
-        rf_pred = preds_dict["Random Forest (RF)"]
+        primary_pred = preds_dict.get(self.primary_model_name, mean_pred)
         ensemble_std = np.std(all_preds, axis=0) # Disagreement
         
         # Conformal interval adjusted by local ensemble disagreement and domain distance
@@ -60,17 +79,25 @@ class CBRUncertaintyEngine:
         
         # Scaling factor: if domain distance > 3 or disagreement is high, interval widens
         domain_penalty = np.clip(domain_dist / 3.0, 1.0, 2.5)
-        local_margin = self.calibrated_residual_quantile * domain_penalty
+        if "is_experimental" in df_sample.columns and self.domain_quantiles:
+            exp_vals = pd.to_numeric(df_sample["is_experimental"], errors="coerce").fillna(1.0).values
+            base_q = np.array([
+                self.domain_quantiles.get(float(v), self.calibrated_residual_quantile)
+                for v in exp_vals
+            ])
+        else:
+            base_q = self.domain_quantiles.get(1.0, self.calibrated_residual_quantile)
+        local_margin = base_q * domain_penalty
         
-        lower_bound = np.clip(rf_pred - local_margin, 0.5, 60.0)
-        upper_bound = np.clip(rf_pred + local_margin, 0.5, 60.0)
+        lower_bound = np.clip(primary_pred - local_margin, 0.5, 100.0)
+        upper_bound = np.clip(primary_pred + local_margin, 0.5, 100.0)
         interval_width = upper_bound - lower_bound
         
         # Compute Soil Reliability Index (SRI) on 0 to 100 scale:
         # High SRI = tight interval, low disagreement, low domain distance
-        disagreement_score = np.clip(100.0 - (ensemble_std * 18.0), 10.0, 100.0)
-        interval_score = np.clip(100.0 - (interval_width * 10.0), 10.0, 100.0)
-        domain_score = np.clip(100.0 - (domain_dist * 15.0), 10.0, 100.0)
+        disagreement_score = np.clip(100.0 - (ensemble_std * 12.0), 10.0, 100.0)
+        interval_score = np.clip(100.0 - (interval_width * 2.5), 10.0, 100.0)
+        domain_score = np.clip(100.0 - (domain_dist * 10.0), 10.0, 100.0)
         
         sri = 0.35 * disagreement_score + 0.40 * interval_score + 0.25 * domain_score
         sri = np.clip(sri, 5.0, 99.0)
@@ -85,7 +112,8 @@ class CBRUncertaintyEngine:
                 status.append("LOW_CONFIDENCE (Verification Required)")
                 
         return {
-            "predicted_cbr": rf_pred,
+            "predicted_cbr": primary_pred,
+            "primary_model": self.primary_model_name,
             "ensemble_mean_cbr": mean_pred,
             "cbr_lower_90": lower_bound,
             "cbr_upper_90": upper_bound,

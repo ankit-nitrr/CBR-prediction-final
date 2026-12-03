@@ -36,6 +36,8 @@ class ClosedLoopRecalibrator:
         sfv = {}
         for k in ["LL", "PL", "PI", "fines_pct", "sand_pct", "gravel_pct", "MDD", "OMC"]:
             sfv[k] = np.nan
+        if "is_experimental" in ground_truth_soil:
+            sfv["is_experimental"] = ground_truth_soil["is_experimental"]
             
         from src.preprocessing import LAB_TESTS
         for t_key in initially_known_tests:

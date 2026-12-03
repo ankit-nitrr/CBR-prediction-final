@@ -1,96 +1,80 @@
-# Machine Learning-Based Prediction of California Bearing Ratio (CBR) of Soils
-## Validated on Uploaded Experimental Geotechnical Dataset (Phases VIII – XII)
+# Intelligent CBR Prediction and Geotechnical Reliability Assessment of Indian Soils
 
-An end-to-end geotechnical engineering machine learning framework trained directly on your uploaded experimental database from:
-> **Citation**: Nagaraju, T.V.; Bahrami, A.; Prasad, C.D.; Mantena, S.; Biswal, M.; Islam, M.R.  
-> *Predicting California Bearing Ratio of Lateritic Soils Using Hybrid Machine Learning Technique.*  
-> **Buildings 2023**, 13(1), 255. [https://doi.org/10.3390/buildings13010255](https://doi.org/10.3390/buildings13010255)  
-> Extracted from **Table A1: Dataset of lateritic soils properties** (Pages 15–18 of `buildings-13-00255-v2.pdf`).
+**A Closed-Loop Machine Learning Framework with Conformal Uncertainty and Minimum-Test Verification**
 
----
-
-## 📌 Uploaded Dataset Characteristics
-- **Total Experimental Samples**: 149 complete laboratory specimens tested in accordance with **ASTM D1883-16** (soaked CBR).
-- **Soil Classification Domains (USCS)**:
-  - Clayey Sand (**SC**): 47 samples (31.5%)
-  - Clayey Gravel (**GC**): 44 samples (29.5%)
-  - Lean Clay (**CL**): 33 samples (22.1%)
-  - Silty Sand (**SM**): 18 samples (12.1%)
-  - Fat Clay (**CH**): 5 samples (3.4%)
-  - Gravel (**GW/GP**): 2 samples (1.3%)
-- **Measured Variables**:
-  - `Gravel (%)`: Min 0.0%, Max 65.0%, Mean 22.65%
-  - `Sand (%)`: Min 14.0%, Max 88.0%, Mean 42.28%
-  - `Fines (%)`: Min 8.0%, Max 78.0%, Mean 35.20%
-  - `Liquid Limit (LL, %)`: Min 0.0%, Max 68.0%, Mean 33.56%
-  - `Plastic Limit (PL, %)`: Min 0.0%, Max 27.0%, Mean 19.33%
-  - `Plasticity Index (PI, %)`: Min 0.0%, Max 41.0%, Mean 14.22%
-  - `Optimum Moisture Content (OMC, %)`: Min 5.30%, Max 30.70%, Mean 13.25%
-  - `Maximum Dry Density (MDD, g/cc)`: Min 1.870, Max 2.280, Mean 2.080
-  - **`Target Soaked CBR (%)`**: Min 12.0%, Max 34.0%, Mean **25.42%** (Std: 4.94%)
+- **Developed by:** Aditya Kumar Soni (Roll No: `23114007`)
+- **Department:** Civil Engineering, National Institute of Technology Raipur
+- **Project Type:** B.Tech Final Year Project
 
 ---
 
-## 📊 Experimental Results on Uploaded Dataset
+## Architecture & Directory Structure
 
-### 1. 5-Fold Cross-Validation Performance (5 Algorithms)
-| Model | $R^2$ (Mean ± Std) | RMSE (Mean ± Std) | MAE (Mean ± Std) |
-|---|---|---|---|
-| **Multiple Linear Regression (MLR)** | **0.9736** ± 0.011 | **0.781** ± 0.221 | **0.592** ± 0.098 |
-| **Artificial Neural Network (ANN)** | **0.9639** ± 0.009 | **0.919** ± 0.196 | **0.687** ± 0.107 |
-| **XGBoost Regressor (XGB)** | **0.9466** ± 0.014 | **1.104** ± 0.190 | **0.833** ± 0.089 |
-| **Support Vector Regression (SVR)** | **0.9434** ± 0.029 | **1.137** ± 0.362 | **0.784** ± 0.146 |
-| **Random Forest Regressor (RF)** | **0.9338** ± 0.021 | **1.228** ± 0.266 | **0.873** ± 0.098 |
-
----
-
-### 2. Phase IX: Calibrated Uncertainty Quantification
-- **Conformal Prediction Margin (90%)**: $\pm 1.46$ CBR units.
-- **Independent Test Set MPIW (Mean Prediction Interval Width)**: $3.21$ CBR units.
-- **Empirical Calibration Check**:
-  - `HIGH_CONFIDENCE` samples showed an average error of only **$0.56$ CBR units**.
-  - Samples categorized with uncertainty/moderate confidence exhibited an error of **$2.22$ CBR units**.
-  - **Result**: The uncertainty engine reliably flags higher error cases before design decisions are made!
-
----
-
-### 3. Phase X: Minimum-Test Verification Engine on Lateritic Soils
-Using the virtual missing-variable experiment:
-$$\text{TSS}_i = \frac{\Delta U}{\alpha \cdot \text{Cost}_i + \beta \cdot \text{Time}_i + \gamma \cdot \text{Effort}_i}$$
-
-| Candidate Laboratory Test | Features Tested | Lab Time | Exp. $\Delta U$ Reduction | Burden Score | TSS Rank |
-|---|---|---|---|---|---|
-| **Grain Size / Sieve Analysis** | Fines, Sand, Gravel | 4.0 hrs | **3.780 CBR units** | 0.383 | **9.857 (#1)** |
-| **Standard Proctor Compaction** | $OMC, MDD$ | 24.0 hrs | 0.289 CBR units | 1.000 | **0.289 (#2)** |
-| **Atterberg Limits** | $LL, PL, PI$ | 2.0 hrs | 0.024 CBR units | 0.225 | **0.105 (#3)** |
-
-*Geotechnical Physical Insight*: In coarse-to-medium grained lateritic soils, grain size distribution ($G, S, F$ proportions) governs the mechanical grain interlock and bearing capacity, producing by far the largest uncertainty reduction ($\Delta U = 3.780$, $TSS = 9.857$).
-
----
-
-### 4. Phase XI & XII: Closed-Loop Recalibration on Unseen Samples
-Demonstrating the feedback loop:
-$$\text{SFV} \longrightarrow \text{Initial CBR \& SRI} \longrightarrow \text{TSS Test Selection} \longrightarrow \text{Lab Measurement} \longrightarrow \text{Updated Prediction}$$
-
-- **Sample #1 (Specimen ID 122 - GC, Measured CBR: 33.0%)**:
-  - Iteration 1 (only Atterberg known): Pred CBR = $26.58\%$ (Error = $6.42$ units, SRI = $35.8\%$, `LOW_CONFIDENCE`)
-  - Recommendation: Sieve Analysis ($TSS = 9.86$)
-  - Iteration 2 (Sieve added): Pred CBR = $31.69\%$ (SRI = $71.4\%$)
-  - Iteration 3 (Compaction added): Pred CBR = **$32.09\%$** (Error = **$0.91$ units**, SRI = **$75.9\%$**, `ACCEPT_PREDICTION`)
-- **Sample #3 (Specimen ID 125 - GC, Measured CBR: 33.0%)**:
-  - Initial Error: $6.38$ units $\longrightarrow$ Final Recalibrated Error: **$0.79$ CBR units**!
-
----
-
-## 🚀 How to Run
-
-### 1. Run Experiments on Terminal
-```powershell
-python run_experiments.py
+```text
+├── backend/
+│   ├── main.py                  # FastAPI REST API server
+│   ├── ml_service.py            # ML pipeline wrapper reusing src/ & data/
+│   └── schemas.py               # Pydantic request/response validation
+├── frontend/
+│   ├── package.json             # React 18, Vite, Tailwind CSS, Recharts, Lucide, jsPDF
+│   ├── vite.config.js           # Dev proxy (/api -> http://127.0.0.1:8000)
+│   ├── index.html
+│   └── src/
+│       ├── api/client.js        # REST API client
+│       ├── utils/exportReport.js# CSV & PDF report exporters
+│       └── components/          # Modular single-page sections
+├── src/                         # Core Python ML, Conformal Uncertainty, TSS, Closed-Loop modules
+├── data/
+│   ├── soil_cbr_dataset.csv     # 149 experimental lateritic specimens (Nagaraju et al., 2023)
+│   ├── merge_datasets.py        # Harmonizes experimental + Indian Master datasets
+│   └── combined_soil_cbr_dataset.csv  # 3,149 unified records (is_experimental = 1 / 0)
+├── Indian_Soil_CBR_3000_Master.csv    # 3,000 synthetic Indian regional soil records
+├── run_experiments.py           # CLI benchmark & verification suite
+└── requirements.txt             # Python dependencies
 ```
 
-### 2. Launch Streamlit Web UI Dashboard
+---
+
+## Local Development Setup
+
+### 1. Python Backend (FastAPI)
+
 ```powershell
-streamlit run app.py
+pip install -r requirements.txt
+uvicorn backend.main:app --reload --host 127.0.0.1 --port 8000
 ```
-Open your browser to `http://localhost:8501` to test single soil samples, sliders, and the closed-loop engine interactively.
+
+Verify the backend health endpoint at `http://127.0.0.1:8000/api/health` (interactive Swagger docs at `http://127.0.0.1:8000/docs`).
+
+### 2. React Frontend (Vite + Tailwind CSS)
+
+Ensure Node.js (LTS v18+ or v20+) is installed (`node --version` / `npm --version`), then:
+
+```powershell
+cd frontend
+npm install
+npm run dev
+```
+
+Open `http://localhost:5173` in your browser. Vite proxies `/api/*` requests directly to `http://127.0.0.1:8000`.
+
+---
+
+## REST API Endpoints
+
+- `GET /api/health` — Backend readiness, loaded models, primary model, and dataset row count.
+- `GET /api/dataset-summary` — Observation counts (experimental vs. synthetic), regional & soil distributions, feature descriptions, and limitations.
+- `GET /api/dataset-records` — Paginated, searchable, filterable, and sortable dataset explorer.
+- `GET /api/dataset-download` — Downloadable combined CSV (`combined_soil_cbr_dataset.csv`).
+- `GET /api/model-performance` — 5-fold CV, held-out experimental vs. combined metrics, conformal coverage/MPIW, residuals, feature importances, and regional metrics.
+- `POST /api/predict` — Real ML ensemble predictions (MLR, RF, SVR, XGBoost, ANN), 90% conformal interval, SRI, and domain assessment.
+- `POST /api/reliability` — Detailed conformal uncertainty & SRI 3-component breakdown.
+- `POST /api/recommend-test` — Dynamic Minimum-Test Verification Engine (`TSS` ranking).
+- `POST /api/update-prediction` — Closed-loop prediction update conditioned on newly measured laboratory inputs.
+
+---
+
+## Deployment Notes
+
+1. **Backend**: Deploy `uvicorn backend.main:app --host 0.0.0.0 --port 8000` on Render, Railway, or a Linux VM with Python 3.11+.
+2. **Frontend**: Build static assets via `cd frontend && npm run build` (outputs `frontend/dist/`) and host on Vercel, Netlify, or Nginx. Set `VITE_API_BASE_URL` to your deployed backend URL if hosting on a separate origin.

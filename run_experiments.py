@@ -24,39 +24,35 @@ from src.closed_loop import ClosedLoopRecalibrator
 
 def main():
     print("=" * 80)
-    print("GEOTECHNICAL CBR MACHINE LEARNING SYSTEM - UPLOADED DATASET BENCHMARK")
-    print("Source: Table A1 of 'buildings-13-00255-v2.pdf' (Nagaraju et al., Buildings 2023)")
+    print("GEOTECHNICAL CBR MACHINE LEARNING SYSTEM - COMBINED DATASET BENCHMARK")
+    print("Sources: Nagaraju et al. (Buildings 2023, 149 samples) + Indian_Soil_CBR_3000_Master (3,000 samples)")
     print("=" * 80)
 
-    # 1. Load Uploaded Dataset
-    csv_path = os.path.join("data", "soil_cbr_dataset.csv")
-    if not os.path.exists(csv_path):
-        from data.extract_uploaded_dataset import extract_pdf_dataset
-        df = extract_pdf_dataset("buildings-13-00255-v2.pdf")
-        df.to_csv(csv_path, index=False)
+    # 1. Load Combined Dataset (keeping existing dataset + uploaded master dataset)
+    combined_path = os.path.join("data", "combined_soil_cbr_dataset.csv")
+    if not os.path.exists(combined_path):
+        from data.merge_datasets import build_combined_dataset
+        df = build_combined_dataset()
     else:
-        df = pd.read_csv(csv_path)
+        df = pd.read_csv(combined_path)
 
-    print(f"\n[1] UPLOADED DATASET OVERVIEW:")
-    print(f"Total Experimental Samples: {len(df)}")
+    print(f"\n[1] COMBINED DATASET OVERVIEW:")
+    print(f"Total Samples: {len(df)} (Existing Experimental: {(df['is_experimental']==1).sum()}, Uploaded Indian Master: {(df['is_experimental']==0).sum()})")
     print(f"Target CBR Range (Soaked): {df['CBR'].min():.1f}% to {df['CBR'].max():.1f}% (Mean: {df['CBR'].mean():.2f}%, Std: {df['CBR'].std():.2f}%)")
-    print("\nSoil Domain Distribution:")
-    for dom, count in df['soil_domain'].value_counts().items():
+    print("\nTop 8 Soil Domain Distribution:")
+    for dom, count in df['soil_domain'].value_counts().head(8).items():
         print(f"  • {dom}: {count} samples ({count/len(df)*100:.1f}%)")
 
-    # 2. Train-Calibration-Test Split (70% Train, 15% Calibration, 15% Independent Test)
-    np.random.seed(42)
-    indices = np.random.permutation(len(df))
-    n_train = int(len(df) * 0.70)
-    n_calib = int(len(df) * 0.15)
-    
-    train_idx = indices[:n_train]
-    calib_idx = indices[n_train:n_train + n_calib]
-    test_idx = indices[n_train + n_calib:]
-
-    train_df = df.iloc[train_idx].copy().reset_index(drop=True)
-    calib_df = df.iloc[calib_idx].copy().reset_index(drop=True)
-    test_df = df.iloc[test_idx].copy().reset_index(drop=True)
+    # 2. Stratified Train-Calibration-Test Split (70% Train, 15% Calibration, 15% Independent Test)
+    train_df, temp_df = train_test_split(
+        df, test_size=0.30, random_state=42, stratify=df["is_experimental"]
+    )
+    calib_df, test_df = train_test_split(
+        temp_df, test_size=0.50, random_state=42, stratify=temp_df["is_experimental"]
+    )
+    train_df = train_df.reset_index(drop=True)
+    calib_df = calib_df.reset_index(drop=True)
+    test_df = test_df.reset_index(drop=True)
 
     print(f"\n[2] DATA SPLITTING:")
     print(f"Training Set:       {len(train_df)} samples (70%)")
@@ -91,8 +87,9 @@ def main():
         y_ts = d_ts['CBR'].values
         
         for name, m_cls in get_base_models().items():
-            m = m_cls.fit(X_tr, y_tr)
-            preds = np.clip(m.predict(X_ts), 0.5, 60.0)
+            from src.models import _compute_sample_weights, _fit_model, CBR_MIN_CLIP, CBR_MAX_CLIP
+            m = _fit_model(m_cls, X_tr, y_tr, _compute_sample_weights(d_tr))
+            preds = np.clip(m.predict(X_ts), CBR_MIN_CLIP, CBR_MAX_CLIP)
             metrics = evaluate_predictions(y_ts, preds)
             domain_records.append({
                 "Held_Out_Domain": dom,
@@ -109,6 +106,20 @@ def main():
 
     # Fit final ensemble on training set
     ensemble.fit(train_df)
+
+    # Evaluate specifically on held-out Experimental vs Full Combined test set
+    real_test_df = test_df[test_df["is_experimental"] == 1]
+    print("\n[4B] HELD-OUT INDEPENDENT TEST PERFORMANCE:")
+    print("  -- On Existing Experimental Lateritic Test Set --")
+    real_preds = ensemble.predict_all(real_test_df)
+    for m_name, p in real_preds.items():
+        met = evaluate_predictions(real_test_df["CBR"].values, p)
+        print(f"    {m_name:35s} | R2={met['R2']:.4f}, RMSE={met['RMSE']:.3f}, MAE={met['MAE']:.3f}")
+    print("  -- On Full Combined Test Set (Experimental + Indian Master) --")
+    comb_preds = ensemble.predict_all(test_df)
+    for m_name, p in comb_preds.items():
+        met = evaluate_predictions(test_df["CBR"].values, p)
+        print(f"    {m_name:35s} | R2={met['R2']:.4f}, RMSE={met['RMSE']:.3f}, MAE={met['MAE']:.3f}")
 
     # 5. Phase IX: Uncertainty Quantification
     print("\n" + "=" * 80)
@@ -144,7 +155,7 @@ def main():
     sample_soils = test_df.sample(3, random_state=42)
     s_idx = 1
     for _, soil_row in sample_soils.iterrows():
-        print(f"\n--- Sample #{s_idx} (ID {int(soil_row['S_No'])}) | Class: {soil_row['soil_domain']} | Measured CBR: {soil_row['CBR']:.1f}% ---")
+        print(f"\n--- Sample #{s_idx} (ID {soil_row['S_No']}) | Class: {soil_row['soil_domain']} | Measured CBR: {soil_row['CBR']:.1f}% ---")
         sim_res = recalibrator.run_simulation(soil_row, initially_known_tests=["Atterberg_Limits"])
         
         for step in sim_res["history"]:

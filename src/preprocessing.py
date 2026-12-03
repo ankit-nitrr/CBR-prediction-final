@@ -53,13 +53,59 @@ class SoilPreprocessor:
         self.feature_names = NUMERIC_FEATURES
         self.train_mean = None
         self.train_cov_inv = None
-        
+
+    @staticmethod
+    def _build_engineered_matrix(X_imputed: np.ndarray, is_experimental: np.ndarray) -> np.ndarray:
+        """
+        Builds geotechnical ratio features and domain-origin interaction features
+        from the 8 imputed lab-test features:
+        [LL, PL, PI, fines_pct, sand_pct, gravel_pct, MDD, OMC].
+        """
+        ll = X_imputed[:, 0]
+        pi = X_imputed[:, 2]
+        fines = X_imputed[:, 3]
+        sand = X_imputed[:, 4]
+        gravel = X_imputed[:, 5]
+        mdd = X_imputed[:, 6]
+        omc = X_imputed[:, 7]
+
+        mdd_omc_ratio = mdd / (omc + 1.0)
+        coarse_to_fines = (gravel + sand) / (fines + 1.0)
+        gravel_sand_ratio = gravel / (sand + 1.0)
+
+        exp_flag = is_experimental.astype(float)
+        interactions = np.column_stack([
+            exp_flag * ll,
+            exp_flag * pi,
+            exp_flag * fines,
+            exp_flag * gravel,
+            exp_flag * mdd,
+            exp_flag * omc,
+        ])
+
+        return np.column_stack([
+            X_imputed,
+            mdd_omc_ratio,
+            coarse_to_fines,
+            gravel_sand_ratio,
+            exp_flag,
+            interactions,
+        ])
+
+    @staticmethod
+    def _extract_exp_flag(X: pd.DataFrame) -> np.ndarray:
+        if "is_experimental" in X.columns:
+            return pd.to_numeric(X["is_experimental"], errors="coerce").fillna(1.0).values
+        return np.ones(len(X), dtype=float)
+
     def fit(self, X_train: pd.DataFrame):
         X_imputed = self.imputer.fit_transform(X_train[self.feature_names])
-        self.scaler.fit(X_imputed)
-        
+        exp_flag = self._extract_exp_flag(X_train)
+        X_eng = self._build_engineered_matrix(X_imputed, exp_flag)
+        self.scaler.fit(X_eng)
+
         # Precompute domain centroid and inverted covariance for Mahalanobis / domain distance
-        X_scaled = self.scaler.transform(X_imputed)
+        X_scaled = self.scaler.transform(X_eng)
         self.train_mean = np.mean(X_scaled, axis=0)
         cov = np.cov(X_scaled, rowvar=False) + 1e-4 * np.eye(X_scaled.shape[1])
         self.train_cov_inv = np.linalg.pinv(cov)
@@ -73,9 +119,11 @@ class SoilPreprocessor:
             X_df.loc[mask, "PI"] = X_df.loc[mask, "LL"] - X_df.loc[mask, "PL"]
 
         X_imputed = self.imputer.transform(X_df[self.feature_names])
+        exp_flag = self._extract_exp_flag(X_df)
+        X_eng = self._build_engineered_matrix(X_imputed, exp_flag)
         if scale:
-            return self.scaler.transform(X_imputed)
-        return X_imputed
+            return self.scaler.transform(X_eng)
+        return X_eng
 
     def compute_domain_distance(self, X_scaled: np.ndarray) -> np.ndarray:
         """
